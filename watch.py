@@ -20,8 +20,7 @@ HERE = Path(__file__).resolve().parent
 UTC = dt.timezone.utc
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
-MAX_APPLICANTS = 50       # LinkedIn jobs with this many or more are skipped
-MAX_MIN_YEARS = 3         # skip when the lowest experience asked is this or more
+STRETCH_YEARS = 3         # flagged, not skipped, when the lowest experience asked is this or more
 DETAILS_PER_RUN = 2       # LinkedIn job pages opened per run
 PAUSE_MIN = 10            # wait after LinkedIn says "too many requests"
 WAIT_DETAILS_MIN = 25     # alert without details once a job has waited this long
@@ -89,7 +88,7 @@ def years_asked(text):
 
 
 def too_senior(ranges):
-    return bool(ranges) and min(r[0] for r in ranges) >= MAX_MIN_YEARS
+    return bool(ranges) and min(r[0] for r in ranges) >= STRETCH_YEARS
 
 
 def years_label(ranges):
@@ -109,6 +108,34 @@ def applicants(text):
     if first == "over":
         return n + 1, f"over {n}"
     return n, str(n)
+
+
+def applicant_group(j):
+    """Applicant count as a group. LinkedIn's public page says only 'first 25' below 25 and 'over 200' above 200."""
+    if j["src"] != "LinkedIn":
+        return "\u26aa Applicants: company site, not shown"
+    n = j.get("applicants_n")
+    if n is None:
+        return "\u26aa Applicants: not shown, check the post"
+    if n < 25:
+        return "\U0001f7e2 Under 25 applicants"
+    exact = f" ({n})" if n <= 200 else ""
+    for top, icon in ((50, "\U0001f7e2"), (100, "\U0001f7e1"), (200, "\U0001f7e0")):
+        if n <= top:
+            return f"{icon} {top // 2} to {top} applicants{exact}"
+    return "\U0001f534 Over 200 applicants"
+
+
+def posted_label(j):
+    """Day the job was posted, e.g. 'Tue 22 Dec 2026 (3 minutes ago)'."""
+    day = j.get("posted") or ""
+    try:
+        d = dt.datetime.fromisoformat(day.replace("Z", "+00:00"))
+        day = (d.astimezone(IST) if d.tzinfo else d).strftime("%a %d %b %Y")
+    except ValueError:
+        day = day[:10]
+    age = j.get("age") or ""
+    return f"{day} ({age})" if day and age else day or age or "not shown"
 
 
 def plain(s):
@@ -139,7 +166,7 @@ def parse_cards(page):
 
 def linkedin_search(query):
     return parse_cards(fetch("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?"
-        + urllib.parse.urlencode({"keywords": query, "location": "India", "f_TPR": "r7200",
+        + urllib.parse.urlencode({"keywords": query, "location": "India", "f_TPR": "r86400",
                                   "f_E": "2,3,4" if "category" in query else "2,3", "sortBy": "DD", "start": 0})))
 
 
@@ -191,7 +218,7 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
     now = now or dt.datetime.now(UTC)
     stamp = now.isoformat()
     state["runs"] += 1
-    info = {"linkedin": "ok", "listed": 0, "board_errors": 0, "skipped": 0, "open_boards": [], "ok_boards": []}
+    info = {"linkedin": "ok", "listed": 0, "board_errors": 0, "open_boards": [], "ok_boards": []}
     alerts = []
 
     def wanted(j):
@@ -221,10 +248,7 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
                         except Exception:
                             pass
                     j["years"], j["applicants"] = years_asked(text), "not shown on company sites"
-                    if too_senior(j["years"]):
-                        info["skipped"] += 1
-                    else:
-                        alerts.append(j)
+                    alerts.append(j)
                 state["seen"][j["id"]] = stamp
             if not known:
                 state["boards"].append(name)
@@ -248,11 +272,7 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
                 j = state["pending"][-1]           # newest first
                 details(j)
                 state["pending"].pop()
-                n = j["applicants_n"]
-                if too_senior(j["years"]) or (n is not None and n >= MAX_APPLICANTS):
-                    info["skipped"] += 1
-                else:
-                    alerts.append(j)
+                alerts.append(j)
         except urllib.error.HTTPError as e:
             info["linkedin"] = f"error {e.code}"
             if e.code in (429, 403, 999):
@@ -278,13 +298,11 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
 
 def message(j):
     e = lambda s: html.escape(str(s), quote=False)
-    if j["src"] == "LinkedIn":
-        head = "New on LinkedIn" + (f", posted {j['age']}" if j.get("age") else "")
-    else:
-        head = "New on the company's own site"
-    return (f"<b>{e(j['title'])}</b>\n{e(j['company'])}, {e(j['loc'][:80])}\n\n{e(head)}\n"
-            f"Applicants: {e(j.get('applicants', 'not shown'))}\nExperience: {e(years_label(j.get('years')))}\n"
-            f"Resume to use: {e(KINDS[j['kind']][0])}")
+    where = "LinkedIn" if j["src"] == "LinkedIn" else "Company's own site"
+    stretch = f"\n\u26a0\ufe0f Asks for {STRETCH_YEARS}+ years" if too_senior(j.get("years") or []) else ""
+    return (f"<b>{e(j['title'])}</b>\n{e(j['company'])}, {e(j['loc'][:80])}\n\n{e(applicant_group(j))}\n"
+            f"Posted: {e(posted_label(j))}\nExperience: {e(years_label(j.get('years')))}{stretch}\n"
+            f"Found on: {where}\nResume to use: {e(KINDS[j['kind']][0])}")
 
 
 def telegram(token, chat, text, buttons=None):
@@ -362,7 +380,7 @@ def main():
     now = dt.datetime.now(UTC)
     alerts, info = check(state, json.loads((HERE / "companies.json").read_text()), muted, now)
     print(f"LinkedIn: {info['linkedin']}, {info['listed']} listed. Company boards: {len(info['ok_boards'])} ok, "
-          f"{info['board_errors']} failed. Alerts: {len(alerts)}. Skipped: {info['skipped']}. Waiting: {len(state['pending'])}")
+          f"{info['board_errors']} failed. Alerts: {len(alerts)}. Waiting: {len(state['pending'])}")
     if a.dry:
         for j in alerts:
             print("\n" + message(j) + "\n" + j["url"])

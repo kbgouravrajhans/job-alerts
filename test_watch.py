@@ -31,8 +31,19 @@ class T(unittest.TestCase):
         self.assertEqual(w.applicants("47 applicants"), (47, "47")); self.assertIsNone(w.applicants("nothing")[0])
     def test_alert_once(self):
         s = w.new_state(); self.assertEqual(len(run(s, [job(1)])[0]), 1); self.assertEqual(run(s, [job(1)])[0], [])
+    def test_nothing_skipped_for_count_or_years(self):
+        self.assertEqual(len(run(w.new_state(), [job(1)], det(201))[0]), 1)
+        a = run(w.new_state(), [job(1)], det(5, [(3, None)]))[0]; self.assertEqual(len(a), 1); self.assertIn("Asks for 3+ years", w.message(a[0]))
+        self.assertNotIn("Asks for 3+ years", w.message(run(w.new_state(), [job(1)], det(5, [(1, 3)]))[0][0]))
+    def test_groups(self):
+        for n, s in {0: "Under 25", 24: "Under 25", 25: "25 to 50", 50: "25 to 50", 51: "50 to 100", 100: "50 to 100", 101: "100 to 200",
+                     200: "100 to 200 applicants (200)", 201: "Over 200", None: "not shown"}.items():
+            self.assertIn(s, w.applicant_group(job(1, applicants_n=n)), n)
+        self.assertIn("company site", w.applicant_group(dict(job(1), src="Company site")))
+    def test_posted(self):
+        self.assertEqual(w.posted_label(dict(posted="2026-12-22", age="3 minutes ago")), "Tue 22 Dec 2026 (3 minutes ago)")
+        self.assertEqual(w.posted_label(dict(posted="2026-12-21T20:00:00+00:00")), "Tue 22 Dec 2026"); self.assertEqual(w.posted_label({}), "not shown")
     def test_skips(self):
-        self.assertEqual(run(w.new_state(), [job(1)], det(50))[0], []); self.assertEqual(run(w.new_state(), [job(1)], det(5, [(3, None)]))[0], [])
         self.assertEqual(run(w.new_state(), [job(1, loc="London")])[0], []); self.assertEqual(run(w.new_state(), [job(1)], muted=["acme"])[0], [])
     def test_block_keeps_job_then_alerts(self):
         s = w.new_state()
@@ -44,7 +55,7 @@ class T(unittest.TestCase):
         s = w.new_state()
         def bad(j): raise TimeoutError
         run(s, [job(1)], bad); a, _ = run(s, [], bad, now=NOW + dt.timedelta(minutes=30))
-        self.assertEqual(a[0]["applicants"], "couldn't check"); self.assertIn("couldn't check", w.message(a[0]))
+        self.assertEqual(a[0]["applicants"], "couldn't check"); self.assertIn("not shown", w.message(a[0]))
     def test_boards_baseline(self):
         s = w.new_state(); j = lambda i: job(i, id=f"as:{i}", src="Company site", text="0-2 years experience")
         self.assertEqual(run(s, boards=[dict(name="A", jobs=[], err="Timeout")])[0], []); self.assertEqual(s["boards"], [])
