@@ -360,7 +360,10 @@ def main():
             print("\n" + message(j) + "\n" + j["url"])
         return
     if token and chat:
+        if env("SEND_TEST") == "true":
+            print("Test message sent:", telegram(token, chat, "Test from GitHub: the cloud checker can reach you."))
         sent = send_all(state, alerts, token, chat, links)
+        print(f"Telegram alerts sent: {sent}. Queued: {len(state['outbox'])}")
         note = daily_note(state, now, info["linkedin"] == "ok", sent)
         if note:
             telegram(token, chat, note)
