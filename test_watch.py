@@ -1,0 +1,59 @@
+import copy, datetime as dt, unittest, urllib.error
+import watch as w
+NOW = dt.datetime(2026, 1, 5, 6, 0, tzinfo=w.UTC)
+def job(i, title="Business Analyst", **k):
+    return dict(dict(id=f"li:{i}", title=title, company="Acme", loc="Pune, India", age="3 minutes ago", posted="", src="LinkedIn", url=f"https://x/{i}"), **k)
+def det(n=5, yrs=()):
+    def f(j): j.update(applicants_n=n, applicants=str(n), years=list(yrs))
+    return f
+def run(state, found=(), details=det(), boards=(), now=NOW, muted=()):
+    return w.check(state, list(boards), muted, now, lambda s: None, lambda q: copy.deepcopy(list(found)), details,
+                   lambda b: (b["name"], copy.deepcopy(b["jobs"]), b.get("err")))
+class T(unittest.TestCase):
+    def test_titles(self):
+        for t, k in {"Forward Deployed Engineer": "deploy", "AI Deployment Strategist": "deploy", "Supply Planner": "supply",
+                     "Associate Analyst, Supply Chain": "supply", "Assistant Manager - Material Planning & Procurement": "supply",
+                     "Founder’s Office Associate": "office", "Program Management Associate": "office", "Business Analyst": "analyst",
+                     "Business Intelligence Analyst": "analyst", "Senior Business Analyst": None, "SAP Business Analyst": None,
+                     "DATA ANALYST L3": None, "Software Engineer": None, "HR Operations Executive": None, "Data Analyst Intern": None}.items():
+            self.assertEqual(w.classify(t), k, t)
+    def test_years(self):
+        self.assertEqual(w.years_asked("1–2 years of experience in analytics"), [(1, 2)])
+        self.assertEqual(w.years_asked("Minimum work experience of 3 to 5 years."), [(3, 5)])
+        self.assertEqual(w.years_asked("For 90 years we have built trust"), [])
+        self.assertTrue(w.too_senior([(3, 5)])); self.assertFalse(w.too_senior([(5, None), (1, 2)])); self.assertFalse(w.too_senior([]))
+    def test_applicants(self):
+        self.assertEqual(w.applicants("Be among the first 25 applicants")[0], 0)
+        self.assertEqual(w.applicants("Over 200 applicants")[0], 201)
+        self.assertEqual(w.applicants("47 applicants"), (47, "47")); self.assertIsNone(w.applicants("nothing")[0])
+    def test_alert_once(self):
+        s = w.new_state(); self.assertEqual(len(run(s, [job(1)])[0]), 1); self.assertEqual(run(s, [job(1)])[0], [])
+    def test_skips(self):
+        self.assertEqual(run(w.new_state(), [job(1)], det(50))[0], []); self.assertEqual(run(w.new_state(), [job(1)], det(5, [(3, None)]))[0], [])
+        self.assertEqual(run(w.new_state(), [job(1, loc="London")])[0], []); self.assertEqual(run(w.new_state(), [job(1)], muted=["acme"])[0], [])
+    def test_block_keeps_job_then_alerts(self):
+        s = w.new_state()
+        def blocked(j): raise urllib.error.HTTPError("u", 429, "slow", {}, None)
+        a, i = run(s, [job(1)], blocked); self.assertEqual((a, i["linkedin"], len(s["pending"])), ([], "blocked", 1))
+        a, i = run(s, [job(2)], now=NOW + dt.timedelta(minutes=5)); self.assertEqual((a, i["linkedin"]), ([], "paused"))
+        a, i = run(s, [], now=NOW + dt.timedelta(minutes=16)); self.assertEqual([x["id"] for x in a], ["li:1"])
+    def test_waits_only_so_long(self):
+        s = w.new_state()
+        def bad(j): raise TimeoutError
+        run(s, [job(1)], bad); a, _ = run(s, [], bad, now=NOW + dt.timedelta(minutes=30))
+        self.assertEqual(a[0]["applicants"], "couldn't check"); self.assertIn("couldn't check", w.message(a[0]))
+    def test_boards_baseline(self):
+        s = w.new_state(); j = lambda i: job(i, id=f"as:{i}", src="Company site", text="0-2 years experience")
+        self.assertEqual(run(s, boards=[dict(name="A", jobs=[], err="Timeout")])[0], []); self.assertEqual(s["boards"], [])
+        self.assertEqual(run(s, boards=[dict(name="A", jobs=[j(1)])])[0], [])
+        a, _ = run(s, boards=[dict(name="A", jobs=[j(1), j(2)])]); self.assertEqual([x["id"] for x in a], ["as:2"])
+    def test_outbox(self):
+        s = w.new_state(); a = [dict(job(i), kind="analyst", years=[], applicants="3") for i in (1, 2)]
+        self.assertEqual(w.send_all(s, a, "t", "c", {}, lambda *x: False, lambda n: None), 0); self.assertEqual(len(s["outbox"]), 2)
+        self.assertEqual(w.send_all(s, [], "t", "c", {}, lambda *x: True, lambda n: None), 2); self.assertEqual(s["outbox"], [])
+    def test_message_escapes(self):
+        self.assertIn("R&amp;D &lt;b&gt;", w.message(dict(job(1, "R&D <b>"), kind="analyst")))
+    def test_daily(self):
+        s = w.new_state(); self.assertIsNone(w.daily_note(s, NOW, True, 1)); self.assertIsNone(w.daily_note(s, NOW, True, 1))
+        self.assertIn("2 checks", w.daily_note(s, NOW + dt.timedelta(days=1), True, 0))
+if __name__ == "__main__": unittest.main()
