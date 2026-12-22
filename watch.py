@@ -102,6 +102,13 @@ def too_senior(ranges):
     return bool(ranges) and max(r[0] for r in ranges) >= SKIP_FROM_YEARS
 
 
+def fit_label(ranges):
+    """Good fit when the job starts at 0 or 1 year, Stretch when it starts at 2. Nothing when the post gives no years."""
+    if not ranges:
+        return ""
+    return "\u2705 Good fit" if max(r[0] for r in ranges) < 2 else "\U0001f7e0 Stretch"
+
+
 def years_label(ranges):
     if not ranges:
         return "not found, check the post"
@@ -323,8 +330,9 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
 def message(j):
     e = lambda s: html.escape(str(s), quote=False)
     where = "LinkedIn" if j["src"] == "LinkedIn" else "Company's own site"
+    fit = fit_label(j.get("years"))
     return (f"<b>{e(j['title'])}</b>\n{e(j['company'])}\n\U0001f4cd Location: {e(place(j))}\n\n{e(applicant_group(j))}\n"
-            f"Posted: {e(posted_label(j))}\nExperience: {e(experience(j))}\n"
+            f"Posted: {e(posted_label(j))}\nExperience: {e(experience(j))}{e(" (" + fit + ")") if fit else ""}\n"
             f"Found on: {where}\nResume to use: {e(KINDS[j['kind']][0])}")
 
 

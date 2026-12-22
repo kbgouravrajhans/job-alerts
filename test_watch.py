@@ -30,6 +30,10 @@ class T(unittest.TestCase):
                      "Our founders have 10+ years of experience": [], "for users above 11 years old, great experience": [], "3 years ago": [], "2.5 to 4 years of experience": [(2, 4)], "0.5-1.5 years experience": [(0, 1)]}.items():
             self.assertEqual(w.years_asked(t), y, t)
         self.assertEqual(w.years_asked("Nice team", "Data Analyst (5-8 yrs)"), [(5, 8)])
+    def test_fit(self):
+        for r, s in (([(0, 2)], "Good fit"), ([(1, 3)], "Good fit"), ([(1, None)], "Good fit"), ([(2, 5)], "Stretch"), ([(2, None), (1, None)], "Stretch")):
+            m = w.message(dict(job(1), kind="analyst", years=r)); self.assertIn(s, m, r); self.assertEqual(("Good fit" in m) + ("Stretch" in m), 1)
+        self.assertNotIn("(", w.message(dict(job(1), kind="analyst", years=[])).split("Experience:")[1])
     def test_applicants(self):
         self.assertEqual(w.applicants("Be among the first 25 applicants")[0], 0)
         self.assertEqual(w.applicants("Over 200 applicants")[0], 201)
