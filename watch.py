@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 UTC = dt.timezone.utc
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
-STRETCH_YEARS = 3         # flagged, not skipped, when the lowest experience asked is this or more
+MAX_YEARS = 3             # jobs asking for more than this are skipped; exactly this is flagged
 DETAILS_PER_RUN = 2       # LinkedIn job pages opened per run
 PAUSE_MIN = 10            # wait after LinkedIn says "too many requests"
 WAIT_DETAILS_MIN = 25     # alert without details once a job has waited this long
@@ -76,25 +76,49 @@ def classify(title):
     return None
 
 
-def years_asked(text):
-    """Experience ranges mentioned in a posting, e.g. [(1, 2)]. Only counts ones near the word experience."""
+# Years that describe the company or its people, not what the job asks for.
+BOAST = re.compile(r"\b(founders?|founded|our team|we have|we've|we bring|leadership team|combined|collective|track record|history)\b", re.I)
+
+
+def years_asked(text, title=""):
+    """Experience ranges asked for in a posting, e.g. [(1, 2)]. Counts numbers near the word experience,
+    after "minimum" or "at least", or written like "2-4 years in/at/as ..."."""
+    text = f"Experience: {title}. {' ' * 90}{text}" if title else text
     found = []
-    for m in re.finditer(r"(\d{1,2})\s*(?:\+|(?:-|–|—|to)\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)\b", text, re.I):
+    for m in re.finditer(r"(?<![\d.])(\d{1,2})(?:\.\d)?\s*(?:\+|(?:-|–|—|to)\s*(\d{1,2})(?:\.\d)?)?\s*\+?\s*(?:years?|yrs?)\b", text, re.I):
         low, high = int(m[1]), int(m[2]) if m[2] else None
-        if low <= 15 and re.search(r"experience|\bexp\b", text[max(0, m.start() - 90):m.end() + 90], re.I):
+        before, after = text[max(0, m.start() - 90):m.start()], text[m.end():m.end() + 90]
+        if low > 15 or BOAST.search(before[-50:]) or re.match(r"['\u2019]?\s*(old|ago)\b", after, re.I):
+            continue
+        if (re.search(r"experience|\bexp\b", before + " " + after, re.I) or re.search(r"(minimum|at least)( of)?\s*$", before, re.I)
+                or ("+" in m[0] or high) and re.match(r"['\u2019]?\s*(in|at|as|of|with)\b", after, re.I)):
             if (low, high) not in found:
                 found.append((low, high))
     return found
 
 
 def too_senior(ranges):
-    return bool(ranges) and min(r[0] for r in ranges) >= STRETCH_YEARS
+    """True when the job asks for more than MAX_YEARS. "3 to 5 years" starts at 3, so it stays."""
+    return bool(ranges) and max(r[0] for r in ranges) > MAX_YEARS
+
+
+def stretch(ranges):
+    return bool(ranges) and max(r[0] for r in ranges) == MAX_YEARS
 
 
 def years_label(ranges):
     if not ranges:
         return "not found, check the post"
     return ", ".join(f"{a} to {b} years" if b else f"{a}+ years" for a, b in ranges[:3])
+
+
+def experience(j):
+    return "couldn't check, open the post" if j.get("unchecked") else years_label(j.get("years"))
+
+
+def place(j):
+    loc = (j.get("loc") or "").strip()
+    return "India (city not given)" if loc.lower() == "india" else loc[:80] or "not given"
 
 
 def applicants(text):
@@ -123,7 +147,9 @@ def applicant_group(j):
     for top, icon in ((50, "\U0001f7e2"), (100, "\U0001f7e1"), (200, "\U0001f7e0")):
         if n <= top:
             return f"{icon} {top // 2} to {top} applicants{exact}"
-    return "\U0001f534 Over 200 applicants"
+    if n > 500:
+        return "\U0001f6a8 Over 500 applicants"
+    return "\U0001f534 Over 200 applicants, could be 500+ (LinkedIn hides the exact number)"
 
 
 def posted_label(j):
@@ -173,7 +199,7 @@ def linkedin_search(query):
 def linkedin_details(job):
     text = plain(fetch("https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/" + job["id"][3:]))
     job["applicants_n"], job["applicants"] = applicants(text)
-    job["years"] = years_asked(text)
+    job["years"] = years_asked(text, job["title"])
 
 
 def company_board(src):
@@ -218,7 +244,7 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
     now = now or dt.datetime.now(UTC)
     stamp = now.isoformat()
     state["runs"] += 1
-    info = {"linkedin": "ok", "listed": 0, "board_errors": 0, "open_boards": [], "ok_boards": []}
+    info = {"linkedin": "ok", "listed": 0, "board_errors": 0, "open_boards": [], "ok_boards": [], "skipped": []}
     alerts = []
 
     def wanted(j):
@@ -246,8 +272,8 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
                         try:
                             text = plain(json.loads(fetch(j["detail"])).get("content"))
                         except Exception:
-                            pass
-                    j["years"], j["applicants"] = years_asked(text), "not shown on company sites"
+                            j["unchecked"] = True
+                    j["years"], j["applicants"] = years_asked(text, j["title"]), "not shown on company sites"
                     alerts.append(j)
                 state["seen"][j["id"]] = stamp
             if not known:
@@ -283,13 +309,15 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
     cutoff = (now - dt.timedelta(minutes=WAIT_DETAILS_MIN)).isoformat()
     for j in [p for p in state["pending"] if p["found"] < cutoff]:
         state["pending"].remove(j)
-        j.setdefault("years", [])
+        j["years"], j["unchecked"] = years_asked("", j["title"]), True
         j["applicants"] = "couldn't check"
         alerts.append(j)
 
     old = (now - dt.timedelta(days=KEEP_DAYS)).isoformat()
     open_ids = {j["id"] for j in info["open_boards"]}
     state["seen"] = {k: (stamp if k in open_ids else v) for k, v in state["seen"].items() if v > old or k in open_ids}
+    info["skipped"] = [j for j in alerts if too_senior(j["years"])]
+    alerts = [j for j in alerts if not too_senior(j["years"])]
     for j in alerts:
         j.pop("text", None)
         j.pop("detail", None)
@@ -299,9 +327,9 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
 def message(j):
     e = lambda s: html.escape(str(s), quote=False)
     where = "LinkedIn" if j["src"] == "LinkedIn" else "Company's own site"
-    stretch = f"\n\u26a0\ufe0f Asks for {STRETCH_YEARS}+ years" if too_senior(j.get("years") or []) else ""
-    return (f"<b>{e(j['title'])}</b>\n{e(j['company'])}, {e(j['loc'][:80])}\n\n{e(applicant_group(j))}\n"
-            f"Posted: {e(posted_label(j))}\nExperience: {e(years_label(j.get('years')))}{stretch}\n"
+    flag = f"\n\u26a0\ufe0f Asks for {MAX_YEARS}+ years" if stretch(j.get("years") or []) else ""
+    return (f"<b>{e(j['title'])}</b>\n{e(j['company'])}\n\U0001f4cd Location: {e(place(j))}\n\n{e(applicant_group(j))}\n"
+            f"Posted: {e(posted_label(j))}\nExperience: {e(experience(j))}{flag}\n"
             f"Found on: {where}\nResume to use: {e(KINDS[j['kind']][0])}")
 
 
@@ -386,7 +414,8 @@ def main():
     now = dt.datetime.now(UTC)
     alerts, info = check(state, json.loads((HERE / "companies.json").read_text()), muted, now)
     print(f"LinkedIn: {info['linkedin']}, {info['listed']} listed. Company boards: {len(info['ok_boards'])} ok, "
-          f"{info['board_errors']} failed. Alerts: {len(alerts)}. Waiting: {len(state['pending'])}")
+          f"{info['board_errors']} failed. Alerts: {len(alerts)}. "
+          f"Skipped for over {MAX_YEARS} years: {len(info['skipped'])}. Waiting: {len(state['pending'])}")
     if a.dry:
         for j in alerts:
             print("\n" + message(j) + "\n" + j["url"])
