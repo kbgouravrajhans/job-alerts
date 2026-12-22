@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 UTC = dt.timezone.utc
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
-MAX_YEARS = 3             # jobs asking for more than this are skipped; exactly this is flagged
+SKIP_FROM_YEARS = 3       # jobs whose lowest experience asked is this or more are skipped
 DETAILS_PER_RUN = 2       # LinkedIn job pages opened per run
 PAUSE_MIN = 10            # wait after LinkedIn says "too many requests"
 WAIT_DETAILS_MIN = 25     # alert without details once a job has waited this long
@@ -98,12 +98,8 @@ def years_asked(text, title=""):
 
 
 def too_senior(ranges):
-    """True when the job asks for more than MAX_YEARS. "3 to 5 years" starts at 3, so it stays."""
-    return bool(ranges) and max(r[0] for r in ranges) > MAX_YEARS
-
-
-def stretch(ranges):
-    return bool(ranges) and max(r[0] for r in ranges) == MAX_YEARS
+    """True for "3+", "3 to 5" and up. "2 to 5 years" starts at 2, so it stays. The highest figure in the post counts."""
+    return bool(ranges) and max(r[0] for r in ranges) >= SKIP_FROM_YEARS
 
 
 def years_label(ranges):
@@ -327,9 +323,8 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
 def message(j):
     e = lambda s: html.escape(str(s), quote=False)
     where = "LinkedIn" if j["src"] == "LinkedIn" else "Company's own site"
-    flag = f"\n\u26a0\ufe0f Asks for {MAX_YEARS}+ years" if stretch(j.get("years") or []) else ""
     return (f"<b>{e(j['title'])}</b>\n{e(j['company'])}\n\U0001f4cd Location: {e(place(j))}\n\n{e(applicant_group(j))}\n"
-            f"Posted: {e(posted_label(j))}\nExperience: {e(experience(j))}{flag}\n"
+            f"Posted: {e(posted_label(j))}\nExperience: {e(experience(j))}\n"
             f"Found on: {where}\nResume to use: {e(KINDS[j['kind']][0])}")
 
 
@@ -415,7 +410,7 @@ def main():
     alerts, info = check(state, json.loads((HERE / "companies.json").read_text()), muted, now)
     print(f"LinkedIn: {info['linkedin']}, {info['listed']} listed. Company boards: {len(info['ok_boards'])} ok, "
           f"{info['board_errors']} failed. Alerts: {len(alerts)}. "
-          f"Skipped for over {MAX_YEARS} years: {len(info['skipped'])}. Waiting: {len(state['pending'])}")
+          f"Skipped for {SKIP_FROM_YEARS}+ years: {len(info['skipped'])}. Waiting: {len(state['pending'])}")
     if a.dry:
         for j in alerts:
             print("\n" + message(j) + "\n" + j["url"])

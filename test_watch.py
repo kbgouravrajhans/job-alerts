@@ -24,8 +24,8 @@ class T(unittest.TestCase):
         self.assertEqual(w.years_asked("1–2 years of experience in analytics"), [(1, 2)])
         self.assertEqual(w.years_asked("Minimum work experience of 3 to 5 years."), [(3, 5)])
         self.assertEqual(w.years_asked("For 90 years we have built trust"), [])
-        for r, skip, flag in (([(3, 5)], 0, 1), ([(3, None)], 0, 1), ([(1, 4)], 0, 0), ([(4, None)], 1, 0), ([(7, None), (3, None)], 1, 0), ([], 0, 0)):
-            self.assertEqual((w.too_senior(r), w.stretch(r)), (bool(skip), bool(flag)), r)
+        for r, skip in (([(3, 5)], 1), ([(3, None)], 1), ([(2, 5)], 0), ([(1, 4)], 0), ([(4, None)], 1), ([(7, None), (1, None)], 1), ([], 0)):
+            self.assertEqual(w.too_senior(r), bool(skip), r)
         for t, y in {"looking for 3 to 6 yrs as an FDE": [(3, 6)], "2–4 years at a high-growth startup": [(2, 4)], "Minimum 4 years in planning": [(4, None)],
                      "Our founders have 10+ years of experience": [], "for users above 11 years old, great experience": [], "3 years ago": [], "2.5 to 4 years of experience": [(2, 4)], "0.5-1.5 years experience": [(0, 1)]}.items():
             self.assertEqual(w.years_asked(t), y, t)
@@ -38,10 +38,10 @@ class T(unittest.TestCase):
         s = w.new_state(); self.assertEqual(len(run(s, [job(1)])[0]), 1); self.assertEqual(run(s, [job(1)])[0], [])
     def test_count_and_years_rules(self):
         self.assertEqual(len(run(w.new_state(), [job(1)], det(201))[0]), 1)
-        a = run(w.new_state(), [job(1)], det(5, [(3, None)]))[0]; self.assertEqual(len(a), 1); self.assertIn("Asks for 3+ years", w.message(a[0]))
+        self.assertEqual(run(w.new_state(), [job(1)], det(5, [(3, None)]))[0], [])
         a, i = run(w.new_state(), [job(1)], det(5, [(4, None)])); self.assertEqual((a, len(i["skipped"])), ([], 1))
         self.assertIn("Location: Pune, India", w.message(dict(job(1), kind="analyst"))); self.assertIn("city not given", w.message(dict(job(1, loc="India"), kind="analyst")))
-        self.assertNotIn("Asks for 3+ years", w.message(run(w.new_state(), [job(1)], det(5, [(1, 3)]))[0][0]))
+        self.assertEqual(len(run(w.new_state(), [job(1)], det(5, [(1, 3)]))[0]), 1)
     def test_groups(self):
         for n, s in {0: "Under 25", 24: "Under 25", 25: "25 to 50", 50: "25 to 50", 51: "50 to 100", 100: "50 to 100", 101: "100 to 200",
                      200: "100 to 200 applicants (200)", 201: "could be 500+", 501: "Over 500 applicants", None: "not shown"}.items():
