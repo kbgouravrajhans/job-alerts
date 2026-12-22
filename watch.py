@@ -22,8 +22,8 @@ IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
 MAX_APPLICANTS = 50       # LinkedIn jobs with this many or more are skipped
 MAX_MIN_YEARS = 3         # skip when the lowest experience asked is this or more
-DETAILS_PER_RUN = 3       # LinkedIn job pages opened per run
-PAUSE_MIN = 15            # wait after LinkedIn says "too many requests"
+DETAILS_PER_RUN = 2       # LinkedIn job pages opened per run
+PAUSE_MIN = 10            # wait after LinkedIn says "too many requests"
 WAIT_DETAILS_MIN = 25     # alert without details once a job has waited this long
 KEEP_DAYS = 45
 

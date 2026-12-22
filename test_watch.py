@@ -36,7 +36,7 @@ class T(unittest.TestCase):
         def blocked(j): raise urllib.error.HTTPError("u", 429, "slow", {}, None)
         a, i = run(s, [job(1)], blocked); self.assertEqual((a, i["linkedin"], len(s["pending"])), ([], "blocked", 1))
         a, i = run(s, [job(2)], now=NOW + dt.timedelta(minutes=5)); self.assertEqual((a, i["linkedin"]), ([], "paused"))
-        a, i = run(s, [], now=NOW + dt.timedelta(minutes=16)); self.assertEqual([x["id"] for x in a], ["li:1"])
+        a, i = run(s, [], now=NOW + dt.timedelta(minutes=11)); self.assertEqual([x["id"] for x in a], ["li:1"])
     def test_waits_only_so_long(self):
         s = w.new_state()
         def bad(j): raise TimeoutError
