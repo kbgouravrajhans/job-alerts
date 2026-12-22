@@ -311,12 +311,15 @@ def telegram(token, chat, text, buttons=None):
         body["reply_markup"] = {"inline_keyboard": [buttons]}
     req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            return r.status == 200
-    except Exception as e:                       # never print the address: it contains the key
-        print("Telegram did not accept a message:", type(e).__name__, getattr(e, "code", ""))
-        return False
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status == 200
+        except Exception as e:                   # never print the address: it contains the key
+            print("Telegram did not accept a message:", type(e).__name__, getattr(e, "code", ""))
+            if isinstance(e, urllib.error.HTTPError) or attempt == 2:
+                return False                     # stays queued for the next run
+            time.sleep(4)
 
 
 def buttons_for(j, links):
