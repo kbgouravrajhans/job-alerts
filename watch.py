@@ -9,7 +9,7 @@ No login, no paid service, Python standard library only.
 
 Settings come from environment variables (GitHub secrets):
   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   where alerts go
-  RESUME_LINKS      optional JSON {"analyst": url, "supply": url, "deploy": url, "office": url}
+  RESUME_LINKS      optional JSON {"analyst": url, "supply": url, ...}, keys as in KINDS
   MUTE_COMPANIES    optional, comma separated
 """
 import argparse, concurrent.futures as cf, datetime as dt, html, json, os, re, time
@@ -28,6 +28,13 @@ WAIT_DETAILS_MIN = 25     # alert without details once a job has waited this lon
 KEEP_DAYS = 45
 
 KINDS = {
+    "category": ("Category manager",
+        r"category (associate|manager|executive|analyst|operations|specialist|management|growth)|assortment"
+        r"|(?<!visual )merchandis(er|ing)\b|(assistant|associate) buyer|buying (associate|executive|manager)"
+        r"|city (operations|manager|launcher)|marketplace (manager|associate|operations|executive|analyst)"
+        r"|general manager\W+business\b(?! dev)"),
+    "product": ("Associate product manager",
+        r"(associate|assistant) product manager|\bapm\b|product (operations|ops)\b|product associate"),
     "deploy": ("Forward deployed / AI",
         r"forward[- ]deploy|deployment (strategist|engineer|associate|specialist)|\bfde\b"
         r"|\bai (analyst|associate|operations|solutions|automation|strategist)"
@@ -38,8 +45,7 @@ KINDS = {
         r"|operations? (analyst|associate|executive|manager|specialist)|process (improvement|excellence)"),
     "office": ("Founder's office / program",
         r"founder.{0,2}s? office|chief of staff|program(me)? (management )?(associate|manager|analyst|coordinator)"
-        r"|business operations|bizops|strategy (&|and) operations|associate product manager"
-        r"|category (associate|manager|executive)"),
+        r"|business operations|bizops|strategy (&|and) operations"),
     "analyst": ("Business / data analyst",
         r"(business|data|product|strategy|growth|insights?|reporting|bi|mis|decision|research|operations research) analyst"
         r"|business intelligence|decision analytics|business execution"
@@ -49,7 +55,8 @@ QUERIES = [
     '"business analyst" OR "data analyst" OR "product analyst" OR "strategy analyst"',
     '"supply chain" OR "operations analyst" OR "demand planner" OR "supply planning"',
     '"forward deployed" OR "deployment strategist" OR "AI analyst" OR "AI associate"',
-    '"founder\'s office" OR "program associate" OR "business operations" OR "program manager"',
+    '"founder\'s office" OR "program associate" OR "business operations" OR "program manager" OR "associate product manager"',
+    '"category manager" OR "category associate" OR "category executive" OR "category operations" OR "city operations"',
 ]
 BLOCK = re.compile(
     r"\b(senior|sr\.?|lead|head|director|vp|avp|vice president|president|principal|staff|architect"
@@ -61,7 +68,8 @@ INDIA = re.compile(r"india|bengaluru|bangalore|mumbai|delhi|gurgaon|gurugram|noi
 
 
 def classify(title):
-    if BLOCK.search(title):
+    # Companies such as Urban Company use these titles for early-career jobs; the years check still applies.
+    if BLOCK.search(re.sub(r"\b(senior|sr\.?)\s+(?=category)|general manager(?=\W+business\b(?! dev))", "", title, flags=re.I)):
         return None
     for key, (_, pattern) in KINDS.items():
         if re.search(pattern, title, re.I):
@@ -132,7 +140,7 @@ def parse_cards(page):
 def linkedin_search(query):
     return parse_cards(fetch("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?"
         + urllib.parse.urlencode({"keywords": query, "location": "India", "f_TPR": "r7200",
-                                  "f_E": "2,3", "sortBy": "DD", "start": 0})))
+                                  "f_E": "2,3,4" if "category" in query else "2,3", "sortBy": "DD", "start": 0})))
 
 
 def linkedin_details(job):
@@ -221,7 +229,7 @@ def check(state, companies, muted=(), now=None, sleep=time.sleep,
             if not known:
                 state["boards"].append(name)
 
-    # LinkedIn: one search per run (the four job types take turns), then a few job pages.
+    # LinkedIn: one search per run (the searches take turns), then a few job pages.
     if state["pause_until"] > stamp:
         info["linkedin"] = "paused"
     else:

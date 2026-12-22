@@ -15,7 +15,10 @@ class T(unittest.TestCase):
                      "Associate Analyst, Supply Chain": "supply", "Assistant Manager - Material Planning & Procurement": "supply",
                      "Founder’s Office Associate": "office", "Program Management Associate": "office", "Business Analyst": "analyst",
                      "Business Intelligence Analyst": "analyst", "Senior Business Analyst": None, "SAP Business Analyst": None,
-                     "DATA ANALYST L3": None, "Software Engineer": None, "HR Operations Executive": None, "Data Analyst Intern": None}.items():
+                     "DATA ANALYST L3": None, "Category Manager - Business Operations": "category", "Senior Category Manager": "category",
+                     "Category Operations Manager": "category", "Associate Category Manager": "category", "General Manager - Business": "category",
+                     "General Manager - Business Development": None, "General Manager": None, "Visual Merchandiser": None, "Operations Manager": "supply",
+                     "Category Sales Manager": None, "Associate Product Manager - Supply Chain (Logistics B2B)": "product", "Software Engineer": None, "HR Operations Executive": None, "Data Analyst Intern": None}.items():
             self.assertEqual(w.classify(t), k, t)
     def test_years(self):
         self.assertEqual(w.years_asked("1–2 years of experience in analytics"), [(1, 2)])
