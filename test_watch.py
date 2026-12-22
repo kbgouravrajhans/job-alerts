@@ -67,6 +67,10 @@ class T(unittest.TestCase):
         self.assertEqual(w.send_all(s, [], "t", "c", {}, lambda *x: True, lambda n: None), 2); self.assertEqual(s["outbox"], [])
     def test_message_escapes(self):
         self.assertIn("R&amp;D &lt;b&gt;", w.message(dict(job(1, "R&D <b>"), kind="analyst")))
+    def test_buttons(self):
+        b = w.buttons_for(dict(job(1), kind="analyst"), {"analyst": "https://r"})
+        self.assertEqual([x["text"] for x in b], ["Apply", "Open job", "Get resume"]); self.assertEqual(b[0]["callback_data"], "apply:li:1")
+        self.assertEqual([x["text"] for x in w.buttons_for(dict(job(1), id="as:" + "x" * 70, kind="analyst"), {})], ["Open job"])
     def test_daily(self):
         s = w.new_state(); self.assertIsNone(w.daily_note(s, NOW, True, 1)); self.assertIsNone(w.daily_note(s, NOW, True, 1))
         self.assertIn("2 checks", w.daily_note(s, NOW + dt.timedelta(days=1), True, 0))

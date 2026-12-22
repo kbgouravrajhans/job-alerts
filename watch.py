@@ -308,7 +308,7 @@ def message(j):
 def telegram(token, chat, text, buttons=None):
     body = {"chat_id": chat, "text": text, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
     if buttons:
-        body["reply_markup"] = {"inline_keyboard": [buttons]}
+        body["reply_markup"] = {"inline_keyboard": [r for r in (buttons[:1], buttons[1:]) if r]}
     req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     for attempt in range(3):
@@ -324,6 +324,9 @@ def telegram(token, chat, text, buttons=None):
 
 def buttons_for(j, links):
     b = [{"text": "Open job", "url": j["url"]}]
+    tap = "apply:" + j["id"]                     # answered by the owner's own computer, not by this script
+    if len(tap.encode()) <= 64:
+        b.insert(0, {"text": "Apply", "callback_data": tap})
     if links.get(j["kind"]):
         b.append({"text": "Get resume", "url": links[j["kind"]]})
     return b
